@@ -1,62 +1,82 @@
 import board
 import bot
 import pickle
+import time
 
-def train(episodes=100000):
+
+def train(episodes=200000):
     game = board.TicTacToe()
-    p1 = bot.QLearner() 
-    p2 = bot.QLearner() 
+    # One brain to rule them all
+    master_bot = bot.QLearner()
+    padding_width = len(str(episodes))
+    round_to = 5
+    max_epsilon = 0.5
+
+    start_time = time.time()
 
     for i in range(episodes):
+        # Your epsilon logic (0.01 -> 0.5 -> 0.01)
+        epsilon = abs(abs((i / (episodes - 1) ) * 0.98 + 0.01 - 0.5) - 0.5)
+        # epsilon = (i / (episodes - 1)) * (-max_epsilon + 0.01) + max_epsilon
+        master_bot.epsilon = round(epsilon, round_to)
+        
         game.reset()
-        p1_last_state, p1_last_action = None, None
-        p2_last_state, p2_last_action = None, None
+        
+        # Track history for each seat (Player 1 and Player -1)
+        last_state = {1: None, -1: None}
+        last_action = {1: None, -1: None}
+        
+        current_player = 1 
         
         while True:
-            # --- PLAYER 1'S TURN ---
-            state = game.get_state()
-            action = p1.choose_action(state, game.get_empty_cells())
-            game.make_move(action[0], action[1], 1)
+            # 1. Get raw numeric board and flip perspective
+            # Bot always sees its own pieces as 1 and opponent as -1
+            raw_board = game.board.flatten() 
+            perspective_board = raw_board * current_player
             
-            winner = game.check_winner()
+            # 2. Convert to TUPLE for the Q-Table key (immutable and hashable)
+            state_key = tuple(perspective_board)
             
-            # P2 learns from P1's move (If P1 wins, P2 gets a negative reward)
-            if p2_last_state:
-                p2_reward = -1 if winner == 1 else 0.5 if winner == 0 else 0
-                p2.learn(p2_last_state, p2_last_action, p2_reward, state, game.get_empty_cells())
-
-            if winner is not None:
-                p1_reward = 1 if winner == 1 else 0.5 if winner == 0 else -1
-                p1.learn(state, action, p1_reward, "game_over", [])
-                break
+            # 3. Choose action
+            available_moves = game.get_empty_cells()
+            action = master_bot.choose_action(state_key, available_moves)
             
-            p1_last_state, p1_last_action = state, action
-
-            # --- PLAYER 2'S TURN ---
-            state = game.get_state()
-            action = p2.choose_action(state, game.get_empty_cells())
-            game.make_move(action[0], action[1], -1)
-
+            # 4. Execute move in the actual game
+            game.make_move(action[0], action[1], current_player)
             winner = game.check_winner()
 
-            # P1 learns from P2's move
-            if p1_last_state:
-                p1_reward = -1 if winner == -1 else 0.5 if winner == 0 else 0
-                p1.learn(p1_last_state, p1_last_action, p1_reward, state, game.get_empty_cells())
+            # 5. Reward the OPPONENT for the move just made
+            # (If I just moved and didn't win, did I leave a move that let them win?)
+            opponent = -current_player
+            if last_state[opponent] is not None:
+                # If current player won, opponent gets -1. If draw, 0.5. Otherwise 0.
+                opp_reward = -1 if winner == current_player else 0.5 if winner == 0 else 0
+                master_bot.learn(last_state[opponent], last_action[opponent], opp_reward, state_key, available_moves)
 
+            # 6. Reward the CURRENT player if the game is over
             if winner is not None:
-                p2_reward = 1 if winner == -1 else 0.5 if winner == 0 else -1
-                p2.learn(state, action, p2_reward, "game_over", [])
+                reward = 1 if winner == current_player else 0.5 if winner == 0 else -1
+                master_bot.learn(state_key, action, reward, "game_over", [])
                 break
             
-            p2_last_state, p2_last_action = state, action
+            # 7. Save state/action to reward it after the opponent's next turn
+            last_state[current_player] = state_key
+            last_action[current_player] = action
+            
+            # 8. Switch turns
+            current_player *= -1
         
-        if i % 10000 == 0:
-            print(f"Training episode {i}...")
+        if i % 10_000 == 0:
+            print(f"Episode {i:0{padding_width}d} | Epsilon: {master_bot.epsilon:.{round_to}f}")
 
-    with open("brain.pkl", "wb") as f:
-        pickle.dump(p1.q_table, f)
-    print("Training complete! brain.pkl created.")
+    print(f"Episode {i:0{padding_width}d} | Epsilon: {master_bot.epsilon:.{round_to}f}")
+    end_time = time.time()
+    print(f"Training completed in {end_time - start_time:.2f} seconds")
+
+    # Save the master brain
+    with open("brain-400K.pkl", "wb") as f:
+        pickle.dump(master_bot.q_table, f)
+    print("Training complete! brain-400K.pkl created.")
 
 if __name__ == "__main__":
-    train()
+    train(episodes=400_000)

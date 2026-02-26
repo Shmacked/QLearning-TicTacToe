@@ -8,8 +8,8 @@ def main():
     ai = bot.QLearner(epsilon=0) # Epsilon 0 = No more guessing, just use the brain
 
     # LOAD THE BRAIN
-    if os.path.exists("brain.pkl"):
-        with open("brain.pkl", "rb") as f:
+    if os.path.exists("brain-200K.pkl"):
+        with open("brain-200K.pkl", "rb") as f:
             ai.q_table = pickle.load(f)
         print("Brain loaded! Prepare to lose.")
     else:

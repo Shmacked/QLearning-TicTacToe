@@ -2,7 +2,7 @@ import numpy as np
 import pickle
 
 class QLearner:
-    def __init__(self, alpha=0.5, res_factor=0.9, epsilon=0.1):
+    def __init__(self, alpha=0.5, res_factor=0.99, epsilon=0.1):
         self.q_table = {} # The "Brain"
         self.alpha = alpha
         self.res_factor = res_factor
